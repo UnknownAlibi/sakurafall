@@ -16,6 +16,7 @@ const SCHEMA_VERSION = 10;
 class AnimeDatabase {
     constructor() {
         this.db = null;
+        this.dbPath = null;
         // 内存累积 last_used 变更，避免每次 getCache 命中都同步写阻塞主进程
         this._lastUsedPending = new Map(); // cache_key -> timestamp
         this._lastUsedFlushTimer = null;
@@ -88,11 +89,13 @@ class AnimeDatabase {
             // 开发环境使用项目根目录，避免 TRAE 等沙箱环境对 AppData 的读写限制
             // 生产环境使用用户数据目录
             // 注意：某些情况下 app.isPackaged 在 dev 模式下也会返回 true，因此通过 execPath 辅助判断
-            const isElectronDev = /electron(?:\.exe)?$/i.test(process.execPath);
-            const basePath = (app.isPackaged && !isElectronDev)
-                ? app.getPath('userData')
-                : path.join(__dirname, '../../..');
-            this.dbPath = path.join(basePath, 'anime.db');
+            if (!this.dbPath) {
+                const isElectronDev = /electron(?:\.exe)?$/i.test(process.execPath);
+                const basePath = (app.isPackaged && !isElectronDev)
+                    ? app.getPath('userData')
+                    : path.join(__dirname, '../../..');
+                this.dbPath = path.join(basePath, 'anime.db');
+            }
             const dir = path.dirname(this.dbPath);
 
             if (!fs.existsSync(dir)) {

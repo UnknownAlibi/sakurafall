@@ -86,7 +86,7 @@ export default {
       if (this.engine) {
         this.engine.setVisible(val);
       }
-      if (val && !this.loaded && !this.loading) {
+      if (val && !this.loaded && !this.loading && !this.animeMetadata?.isLocal) {
         this.loadDanmaku();
       }
     },
@@ -108,19 +108,19 @@ export default {
     speed(val) { if (this.engine) this.engine.setSpeed(val); },
     displayAreaRatio(val) { if (this.engine) this.engine.setDisplayAreaRatio(val); },
     maxActive(val) { if (this.engine) this.engine.setMaxActive(val); },
-    // 切换番剧时重新加载
+    // 切换番剧时重新加载（独立本地视频不自动联网匹配，保留手动匹配/导入本地 XML）
     animeName() {
       this.runtimeOverrides = this.readStoredOverrides();
       this.loaded = false;
-      if (this.enabled) this.loadDanmaku();
+      if (this.enabled && !this.animeMetadata?.isLocal) this.loadDanmaku();
     },
     episodeNumber() {
       this.loaded = false;
-      if (this.enabled) this.loadDanmaku();
+      if (this.enabled && !this.animeMetadata?.isLocal) this.loadDanmaku();
     },
     danmakuAnimeId() {
       this.loaded = false;
-      if (this.enabled) this.loadDanmaku();
+      if (this.enabled && !this.animeMetadata?.isLocal) this.loadDanmaku();
     },
     // 校准变化（手动偏移 / 分段锚点）立即重映射，无需重新拉取弹幕
     alignment: {
@@ -164,7 +164,7 @@ export default {
     this.engine.setPlaying(this.isPlaying);
     this.engine.start();
 
-    if (this.enabled) {
+    if (this.enabled && !this.animeMetadata?.isLocal) {
       this.loadDanmaku();
     }
   },

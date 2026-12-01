@@ -480,8 +480,7 @@ import {
 } from '../../utils/playbackFrameRate.js';
 import { collectHlsAdRanges, findActiveAdRange } from '../../utils/hlsAdMarkers.js';
 import { toIpcPlainObject } from '../../utils/ipcPayload.js';
-import { extractEpisodeNumber, formatLineName } from '../../utils/episodeList.js';
-import { buildDanmakuContext } from '../../utils/danmakuSearchContext.js';
+import { formatLineName } from '../../utils/episodeList.js';
 import { createEpisodeIdentity } from '../../utils/episodeIdentity.js';
 import {
   beginRouteProbe,
@@ -505,6 +504,8 @@ import playerPlaybackLifecycle from '../../mixins/playerPlaybackLifecycle.js';
 import playerPlaybackStats from '../../mixins/playerPlaybackStats.js';
 import windowFullscreenMixin from '../../mixins/windowFullscreen.js';
 import playerSubtitle from '../../mixins/playerSubtitle.js';
+import playerPlaybackSession from '../../mixins/playerPlaybackSession.js';
+import playerDanmaku from '../../mixins/playerDanmaku.js';
 import { isSuspiciousSniffedMediaEnd } from '../../utils/episodePlaybackPolicy.js';
 
 // Automatic fallback is allowed only after serialized recovery attempts for
@@ -528,7 +529,7 @@ function loadHlsClass() {
 export default {
   name: 'VideoPlayer',
   components: { ControlBar, DanmakuLayer, DanmakuSettingsPanel, SubtitleLayer, Anime4KCanvas, CastDialog, WatchTogetherPanel, ViewingNotebookPanel, EpisodeDnaPanel },
-  mixins: [playerPlatformIntegration, watchTogetherMixin, playerPlaybackLifecycle, playerPlaybackStats, windowFullscreenMixin, playerSubtitle],
+  mixins: [playerPlatformIntegration, watchTogetherMixin, playerPlaybackLifecycle, playerPlaybackStats, playerPlaybackSession, windowFullscreenMixin, playerSubtitle, playerDanmaku],
   emits: ['video-ended', 'next-episode', 'open-enhanced-player', 'open-settings'],
   props: {
     // 是否有剧集列表（控制下一集按钮显隐），由父视图传入
@@ -610,7 +611,6 @@ export default {
       suppressPauseEventsUntil: 0,
       unexpectedPauseRecoveryTimer: null,
       pendingResumeTime: 0,
-      playbackSession: null,
       detectedAdRanges: [],
       autoSkippedAdRangeIds: [],
       autoSkipMarkedAds: localStorage.getItem('player-auto-skip-marked-ads') === 'true',
@@ -618,15 +618,6 @@ export default {
       anime4kPreset: localStorage.getItem('player-anime4k-preset') || 'balanced',
       anime4kRuntime: { active: false, presenting: false },
       adSkipNotice: '',
-      danmakuNotice: '',
-      danmakuNoticeTone: 'info',
-      danmakuNoticeTimer: null,
-      danmakuRuntimeState: 'idle',
-      danmakuSourceStatuses: [],
-      danmakuMatchVisible: false,
-      danmakuSettingsVisible: false,
-      danmakuMatchLoading: false,
-      danmakuMatchGroups: [],
       sourcePanelVisible: false,
       sourcePanelLoading: false,
       sourcePanelError: '',
@@ -667,7 +658,7 @@ export default {
       castDialogVisible: false,
       // 是否正在投屏（用于 ControlBar 按钮高亮）
       casting: false
-      // 字幕状态与方法见 mixins/playerSubtitle.js；"一起看"见 mixins/watchTogether.js
+      // 弹幕见 mixins/playerDanmaku.js；字幕见 mixins/playerSubtitle.js；播放会话见 mixins/playerPlaybackSession.js；"一起看"见 mixins/watchTogether.js
     };
   },
   computed: {
@@ -683,38 +674,10 @@ export default {
     },
     ...mapGetters('settings', [
       'autoPlay', 'rememberPlaybackRate', 'videoQuality', 'seekStepSeconds',
-      // 弹幕设置
-      'enableDanmaku', 'danmakuFontSize', 'danmakuOpacity', 'danmakuSpeed', 'danmakuDisplayArea', 'danmakuDensity', 'danmakuProviders',
       // 字幕设置
       'enableSubtitle', 'subtitleFontSize', 'subtitleOpacity', 'subtitleBottomOffset', 'openSubtitlesApiKey'
     ]),
-    // 弹幕开关：受设置和当前视频是否有番剧名双重控制
-    danmakuEnabled() {
-      return this.enableDanmaku && !!this.danmakuAnimeName;
-    },
-    danmakuActive() {
-      return this.danmakuEnabled && this.danmakuRuntimeState === 'active';
-    },
-    danmakuPending() {
-      return this.danmakuEnabled && ['idle', 'loading'].includes(this.danmakuRuntimeState);
-    },
-    // 是否渲染弹幕层组件（仅当启用弹幕时才挂载，节省资源）
-    showDanmakuLayer() {
-      return this.enableDanmaku && !this.loading && !this.error;
-    },
-    // 当前播放番剧名（用于 dandanplay 搜索）
-    danmakuAnimeName() {
-      return this.currentVideo?.anime?.name || '';
-    },
-    danmakuEpisodeNumber() {
-      const episode = this.currentVideo?.episode;
-      const parsed = extractEpisodeNumber(episode);
-      if (parsed > 0) return parsed;
-      const index = Number(episode?.index);
-      return Number.isInteger(index) && index >= 0 ? index + 1 : 0;
-    },
-    // display-area-ratio prop 对应 store 的 danmakuDisplayArea
-    danmakuDisplayAreaRatio() { return this.danmakuDisplayArea; },
+    // 弹幕相关计算属性（开关 / 匹配 / 提示）见 mixins/playerDanmaku.js
     currentSourceLabel() {
       return this.currentVideo?.anime?.sourceName ||
         this.currentVideo?.sourceName ||
@@ -780,13 +743,6 @@ export default {
     routeStatus() {
       return describeSakuraRoute(this.sakuraRoute);
     },
-    danmakuAnimeMetadata() {
-      return { ...(this.currentVideo?.anime || {}), duration: Number(this.duration) || 0 };
-    },
-    enabledDanmakuProviderIds() {
-      const configured = this.danmakuProviders || {};
-      return ['bilibili', 'acfun', 'tencent', 'iqiyi', 'youku', 'dandanplay', 'custom'].filter(id => configured[id] !== false);
-    },
     // wtVideoInfoForRoom 见 mixins/watchTogether.js
     // ===== Phase 5: 失败分类 =====
     classifiedFailure() {
@@ -848,7 +804,6 @@ export default {
       'updateAutoPlay',
       'updateRememberPlaybackRate',
       'updateSeekStepSeconds',
-      'updateDanmakuFontSize',
       'updateSubtitleFontSize'
     ]),
 
@@ -1278,157 +1233,7 @@ export default {
       }
     },
 
-    beginPlaybackSession(generation, url) {
-      const now = Date.now();
-      this.ensureSakuraRouteSession();
-      this.playbackSession = {
-        generation,
-        url,
-        sourceId: this.getCurrentSourceId(),
-        providerId: this.currentVideo?.anime?.providerId || this.currentVideo?.providerId || '',
-        lineId: this.currentVideo?.lineId || this.currentVideo?.episode?.lineId || '',
-        loadStartedAt: now,
-        firstFrameAt: 0,
-        lastPlayStartedAt: 0,
-        playedMs: 0,
-        stallStartedAt: 0,
-        stallCount: 0,
-        stallMs: 0,
-        intentionalSeekUntil: 0,
-        unexpectedPauseCount: 0,
-        startTotalFrames: 0,
-        startDroppedFrames: 0,
-        checkpointTimer: null,
-        checkpointReported: false,
-        reported: false
-      };
-    },
-
-    markPlaybackSessionPlaying(firstFrame = true) {
-      const session = this.playbackSession;
-      if (!session || session.generation !== this.mediaLoadGeneration) return;
-      const now = Date.now();
-      if (firstFrame && !session.firstFrameAt) {
-        session.firstFrameAt = now;
-        session.startTotalFrames = this.playbackTotalFrames || 0;
-        session.startDroppedFrames = this.playbackDroppedFrames || 0;
-      }
-      if (session.stallStartedAt) {
-        session.stallMs += Math.max(0, now - session.stallStartedAt);
-        session.stallStartedAt = 0;
-      }
-      if (session.firstFrameAt && this.playbackIntent && !session.lastPlayStartedAt) {
-        session.lastPlayStartedAt = now;
-      }
-      this.schedulePlaybackSessionCheckpoint();
-    },
-
-    pausePlaybackSession() {
-      const session = this.playbackSession;
-      if (!session) return;
-      const now = Date.now();
-      if (session.lastPlayStartedAt) {
-        session.playedMs += Math.max(0, now - session.lastPlayStartedAt);
-        session.lastPlayStartedAt = 0;
-      }
-    },
-
-    markPlaybackSessionStall() {
-      const session = this.playbackSession;
-      if (!session?.firstFrameAt || session.stallStartedAt || !this.playbackIntent) return;
-      if (Date.now() < session.intentionalSeekUntil || this.$refs.videoElement?.seeking) return;
-      this.pausePlaybackSession();
-      session.stallCount += 1;
-      session.stallStartedAt = Date.now();
-    },
-
-    markIntentionalSeek() {
-      const session = this.playbackSession;
-      if (!session?.firstFrameAt) return;
-      this.pausePlaybackSession();
-      session.intentionalSeekUntil = Date.now() + 3000;
-    },
-
-    currentPlaybackSessionPlayedMs(session = this.playbackSession, now = Date.now()) {
-      if (!session) return 0;
-      return session.playedMs + (session.lastPlayStartedAt
-        ? Math.max(0, now - session.lastPlayStartedAt)
-        : 0);
-    },
-
-    buildPlaybackSessionMetrics(session, now = Date.now()) {
-      const totalFrames = Math.max(0, (this.playbackTotalFrames || 0) - session.startTotalFrames);
-      const droppedFrames = Math.max(0, (this.playbackDroppedFrames || 0) - session.startDroppedFrames);
-      const quality = this.getCurrentQualitySnapshot() || {};
-      const playedMs = this.currentPlaybackSessionPlayedMs(session, now);
-      const stallMs = session.stallMs + (session.stallStartedAt
-        ? Math.max(0, now - session.stallStartedAt)
-        : 0);
-      return {
-        metrics: {
-          startupMs: Math.max(0, session.firstFrameAt - session.loadStartedAt),
-          playedMs: Math.round(playedMs),
-          stallCount: session.stallCount,
-          stallMs: Math.round(stallMs),
-          unexpectedPauseCount: session.unexpectedPauseCount,
-          totalFrames,
-          droppedFrames,
-          width: this.playbackWidth || 0,
-          height: this.playbackHeight || quality.height || 0,
-          bitrate: quality.bitrate || 0,
-          frameRate: this.sourceFrameRate || quality.frameRate || 0,
-          sustained: playedMs >= 15000
-        },
-        quality
-      };
-    },
-
-    reportPlaybackSessionSample(session, reason) {
-      if (!session?.firstFrameAt) return;
-      const { metrics, quality } = this.buildPlaybackSessionMetrics(session);
-      const payload = { sample: 'session', success: true, reason, metrics, quality, lineId: session.lineId || '' };
-      const providerId = session.providerId || (session.sourceId ? `cms:${session.sourceId}` : '');
-      if (providerId && window.electronAPI?.sourceProviderReportPlayback) {
-        window.electronAPI.sourceProviderReportPlayback(providerId, payload).catch(() => {});
-      } else if (session.sourceId && window.electronAPI?.cmsReportSourcePlayback) {
-        window.electronAPI.cmsReportSourcePlayback(session.sourceId, payload).catch(() => {});
-      }
-    },
-
-    schedulePlaybackSessionCheckpoint() {
-      const session = this.playbackSession;
-      if (!session?.firstFrameAt || session.checkpointReported || session.checkpointTimer) return;
-      const playedMs = this.currentPlaybackSessionPlayedMs(session);
-      const delay = Math.max(500, 15000 - playedMs);
-      session.checkpointTimer = this.trackTimer(setTimeout(() => {
-        if (this.playbackSession !== session || session.reported) return;
-        session.checkpointTimer = null;
-        if (this.currentPlaybackSessionPlayedMs(session) >= 15000) {
-          this.reportPlaybackSessionSample(session, 'sustained-checkpoint');
-          session.checkpointReported = true;
-        } else if (this.playbackIntent) {
-          this.schedulePlaybackSessionCheckpoint();
-        }
-      }, delay));
-    },
-
-    finalizePlaybackSession(reason = 'closed') {
-      const session = this.playbackSession;
-      if (!session || session.reported) return;
-      if (session.checkpointTimer) {
-        clearTimeout(session.checkpointTimer);
-        session.checkpointTimer = null;
-      }
-      this.pausePlaybackSession();
-      const now = Date.now();
-      if (session.stallStartedAt) {
-        session.stallMs += Math.max(0, now - session.stallStartedAt);
-        session.stallStartedAt = 0;
-      }
-      session.reported = true;
-      this.playbackSession = null;
-      if (!session.checkpointReported) this.reportPlaybackSessionSample(session, reason);
-    },
+    // 播放会话指标（首帧 / 卡顿 / 播放时长采样）见 mixins/playerPlaybackSession.js
 
     getBufferedAhead(video = this.$refs.videoElement) {
       if (!video?.buffered?.length) return 0;
@@ -2545,146 +2350,6 @@ export default {
       }
     },
 
-    // ===== 弹幕相关方法 =====
-
-    async toggleDanmaku() {
-      const nextEnabled = !this.enableDanmaku;
-      await this.$store.dispatch('settings/updateEnableDanmaku', nextEnabled);
-      if (nextEnabled) {
-        this.danmakuRuntimeState = 'loading';
-        this.showDanmakuNotice(
-          this.danmakuEpisodeNumber > 0
-            ? `正在匹配第 ${this.danmakuEpisodeNumber} 集弹幕…`
-            : '正在匹配弹幕…',
-          'loading',
-          0
-        );
-      } else {
-        this.danmakuRuntimeState = 'idle';
-        this.showDanmakuNotice('弹幕已关闭', 'info');
-      }
-    },
-
-    /**
-     * 导入本地 XML 弹幕文件（由 ControlBar 按钮触发）
-     */
-    async onDanmakuImportXml() {
-      try {
-        const result = await window.electronAPI.selectFile([
-          { name: 'XML 弹幕', extensions: ['xml'] }
-        ]);
-        if (result && !result.canceled && result.filePaths && result.filePaths.length > 0) {
-          const filePath = result.filePaths[0];
-          if (this.$refs.danmakuLayer) {
-            await this.$refs.danmakuLayer.importLocalXml(filePath);
-          }
-        }
-      } catch (e) {
-        console.error('[VideoPlayer] 导入弹幕失败:', e);
-      }
-    },
-
-    buildDanmakuSearchContext() {
-      return buildDanmakuContext({
-        anime: this.danmakuAnimeMetadata || {},
-        episodeNumber: this.danmakuEpisodeNumber,
-        providerIds: this.enabledDanmakuProviderIds
-      });
-    },
-
-    async refreshDanmaku() {
-      if (!this.$refs.danmakuLayer) return;
-      this.danmakuRuntimeState = 'loading';
-      this.showDanmakuNotice('正在重新匹配全部弹幕源…', 'loading', 0);
-      await this.$refs.danmakuLayer.loadDanmaku(true);
-    },
-
-    // 面板内校正按钮：展开加载候选，再点收起
-    async toggleDanmakuMatchSection() {
-      if (this.danmakuMatchVisible) {
-        this.danmakuMatchVisible = false;
-        return;
-      }
-      this.danmakuMatchVisible = true;
-      await this.loadDanmakuMatchCandidates();
-    },
-
-    async loadDanmakuMatchCandidates() {
-      this.danmakuMatchLoading = true;
-      this.danmakuMatchGroups = [];
-      try {
-        this.danmakuMatchGroups = await window.electronAPI?.danmakuSearchProviders?.(
-          this.buildDanmakuSearchContext()
-        ) || [];
-      } catch (error) {
-        this.showDanmakuNotice(error.message || '弹幕候选搜索失败', 'error', 5000);
-      } finally {
-        this.danmakuMatchLoading = false;
-      }
-    },
-
-    async applyDanmakuMatch(providerId, candidate) {
-      this.danmakuSettingsVisible = false;
-      this.danmakuMatchVisible = false;
-      this.danmakuRuntimeState = 'loading';
-      this.showDanmakuNotice(`正在使用 ${candidate.title} 重新加载…`, 'loading', 0);
-      await this.$refs.danmakuLayer?.loadWithOverride?.(providerId, candidate);
-    },
-
-    onDanmakuLoaded(info) {
-      const count = Number(info?.count) || 0;
-      this.danmakuSourceStatuses = Array.isArray(info?.sources) ? info.sources : [];
-      this.danmakuRuntimeState = count > 0 ? 'active' : 'empty';
-      if (count > 0) {
-        const episodeLabel = info?.match?.episodeNumber
-          ? `第 ${info.match.episodeNumber} 集 · `
-          : '';
-        const sourceNames = this.danmakuSourceStatuses
-          .filter(source => source.status === 'ok')
-          .map(source => source.name)
-          .filter(Boolean);
-        const sourceLabel = sourceNames.length ? ` · ${sourceNames.join(' + ')}` : '';
-        this.showDanmakuNotice(`${episodeLabel}已加载 ${count} 条弹幕${sourceLabel}`, 'success', 4200);
-        return;
-      }
-      this.showDanmakuNotice(
-        this.danmakuEpisodeNumber > 0
-          ? `没有匹配到第 ${this.danmakuEpisodeNumber} 集的弹幕`
-          : '当前视频暂无可用弹幕',
-        'warning',
-        5000
-      );
-    },
-
-    onDanmakuError(msg) {
-      this.danmakuRuntimeState = 'error';
-      console.warn('[VideoPlayer] 弹幕加载失败:', msg);
-      this.showDanmakuNotice(msg || '弹幕加载失败', 'error', 6500);
-    },
-
-    onDanmakuStatus(status) {
-      if (status?.state === 'loading') {
-        this.danmakuRuntimeState = 'loading';
-        this.showDanmakuNotice(status.message || '正在匹配弹幕…', 'loading', 0);
-      }
-    },
-
-    showDanmakuNotice(message, tone = 'info', duration = 2800) {
-      if (this.danmakuNoticeTimer) {
-        clearTimeout(this.danmakuNoticeTimer);
-        this.danmakuNoticeTimer = null;
-      }
-      this.danmakuNotice = String(message || '');
-      this.danmakuNoticeTone = tone;
-      if (this.danmakuNotice && duration > 0) {
-        this.danmakuNoticeTimer = setTimeout(() => {
-          this.danmakuNotice = '';
-          this.danmakuNoticeTimer = null;
-        }, duration);
-      }
-    },
-
-
     // ===== 投屏相关方法 =====
 
     /**
@@ -2818,10 +2483,7 @@ export default {
       clearTimeout(this._adSkipNoticeTimer);
       this._adSkipNoticeTimer = null;
     }
-    if (this.danmakuNoticeTimer) {
-      clearTimeout(this.danmakuNoticeTimer);
-      this.danmakuNoticeTimer = null;
-    }
+    // 弹幕提示定时器的清理见 mixins/playerDanmaku.js（beforeUnmount 钩子）
     if (this.hideControlsTimer) {
       clearTimeout(this.hideControlsTimer);
     }

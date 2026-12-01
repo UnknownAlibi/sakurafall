@@ -77,7 +77,7 @@ test('giant entry files stay within ratchet budgets (shrink-only)', () => {
   }
 });
 
-test('棘轮清单必须覆盖最大的 10 个源文件（防止新的巨人文件裸奔）', () => {
+test('棘轮清单必须覆盖体积前 N 的源文件（N 由 sourceLimits.topNFilesGuarded 指定，防止新的巨人文件裸奔）', () => {
   // 元守卫：只要某个文件长进体积前 N 名，这条就会红 —— 强制把它也锁进棘轮，
   // 避免 2026-08-30 评审里「只有 4 个文件受守、AnimeDetail.vue 3384 行无人管」重演。
   const topN = Number(budgets.sourceLimits?.topNFilesGuarded) || 10;

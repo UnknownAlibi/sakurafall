@@ -320,6 +320,17 @@ function protectWebContents(webContents) {
     });
 }
 
+// 两个窗口共用的渲染进程安全配置；sandbox 的前提是 preload 只依赖 electron（见 preload.js 头部说明）
+function createRendererWebPreferences() {
+    return {
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        preload: path.join(__dirname, 'preload.js'),
+        webSecurity: true
+    };
+}
+
 const rendererCrashState = new WeakMap();
 
 function finishSmokeTest(success, details = {}) {
@@ -701,12 +712,7 @@ function createWindow() {
         minHeight: 600,
         show: false,
         icon: appIcon || appIconPath,
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-            preload: path.join(__dirname, 'preload.js'),
-            webSecurity: true
-        },
+        webPreferences: createRendererWebPreferences(),
         titleBarStyle: 'hidden',
         frame: false
     });
@@ -845,14 +851,7 @@ function createPlayerWindow(videoData) {
         backgroundColor: '#000000',
         icon: appIcon || appIconPath,
         title: videoData?.title || '播放器',
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-            preload: path.join(__dirname, 'preload.js'),
-            // 视频流经主进程 VideoStreamProxyService 代理并补 CORS 头，
-            // 无需再关闭 webSecurity（Anime4K 读帧不受跨域污染拦截）
-            webSecurity: true
-        },
+        webPreferences: createRendererWebPreferences(),
         titleBarStyle: 'hidden',
         frame: false,
         alwaysOnTop: false // 默认不置顶，用户可通过窗口按钮切换

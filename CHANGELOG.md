@@ -16,6 +16,25 @@
 - 随包新增 `resources/examples` 示例目录（CMS、XPath 两份可直接导入的源包 + README），片源管理页增加「格式示例」按钮直接打开。
 - 片源管理页提示与示例保持同步，说明源包只认 `cmsSources/xpathRules/resolvers/mediaLibraries` 四类字段。
 
+### 安全
+
+- 主窗口与播放窗口开启渲染进程 `sandbox`：两个窗口共用同一套 `webPreferences` 工厂；`preload.js` 只依赖 `electron`，无需改动即可在沙箱内运行。
+- Electron 44.0.0 → 44.11.6，补齐 Chromium 安全修复；`ip-address` 10.5.0 → 10.7.7，修复经 `fetch-socks → socks` 引入的 5 条中危公告。
+- 新增 `scripts/audit-deps.js` 生产依赖安全审计（`yarn audit:deps`）：对照 npm 官方漏洞通告，只豁免上游无补丁的 `ip`；已接入 CI 桌面端 job。
+
+### 性能与架构
+
+- 安装包不再携带渲染层依赖：`hls.js`、`anime4k-webgpu`、`vue`、`vue-router`、`vuex` 移到 `devDependencies`。它们已由 Vite 打进渲染层产物，此前仍被 electron-builder 原样打进 asar；实测 `app.asar` 由 86.5 MB 降到 38.0 MB（其中 `hls.js` 占 30.8 MB）。
+- `VideoPlayer.vue` 拆出两个 mixin：弹幕（开关 / 匹配 / 运行状态 / 提示条 → `mixins/playerDanmaku.js`，与 `playerSubtitle.js` 对称）和播放会话指标（首帧 / 卡顿 / 播放时长采样 → `mixins/playerPlaybackSession.js`）。文件由 2840 行降到 2502 行，棘轮预算同步下调；搬动的代码逐行与原实现一致。
+
+### 工程化
+
+- `yarn test` 改为 glob 匹配 `tests/*.test.{js,mjs}`，新增测试文件不必再手动登记到 `package.json`；`verify` 去掉重复的子集调用。
+- 新增 `yarn test:coverage`：基于 Node 内置覆盖率（无额外依赖），输出控制台汇总与 `coverage/lcov.info`。当前 157 个源文件中 107 个被测试加载（行覆盖 65.1%），50 个从未被加载。
+- 新增播放器 mixin 选项守门测试：用 Vue 的 SFC 编译器真实求值 `VideoPlayer.vue` 的组件选项，断言各 mixin 与组件之间没有同名 data / computed / methods / watch（同名选项会在合并时被静默覆盖）。
+- 体积棘轮的守卫范围从体积前 10 扩大到前 15，新增锁住 `PlayerWindow.vue`、`BangumiApi.js`、`ImageSearch.vue`、`WatchTogetherService.js`。
+- CI 每周定时运行 lint、测试与依赖审计；定时运行使用独立的并发分组，不会取消正在进行的推送或发布门禁。
+
 ## 1.4.5（2026-11-06）
 
 ### 修复

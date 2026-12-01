@@ -40,7 +40,13 @@ function registerLocalVideoIpc({ handle, dialog, BrowserWindow, getMainWindow, m
             }
             const resolved = path.resolve(target);
             const ext = path.extname(resolved).toLowerCase().replace('.', '');
-            if (!fs.existsSync(resolved) || !LOCAL_VIDEO_EXTENSIONS.includes(ext)) {
+            let isFile = false;
+            try {
+                isFile = fs.statSync(resolved).isFile();
+            } catch (_) {
+                isFile = false;
+            }
+            if (!isFile || !LOCAL_VIDEO_EXTENSIONS.includes(ext)) {
                 return { success: false, error: '不是可播放的视频文件' };
             }
             const url = mediaLibraryService.createMediaUrl('local-single', resolved);
@@ -49,8 +55,8 @@ function registerLocalVideoIpc({ handle, dialog, BrowserWindow, getMainWindow, m
                 title,
                 url,
                 anime: { name: title, source: 'local', episodes: {}, isLocal: true },
-                episode: { title, url, id: resolved },
-                episodeId: resolved,
+                episode: { title, url, id: url },
+                episodeId: url,
                 lineId: 'local-file',
                 isLocalDownload: true
             });

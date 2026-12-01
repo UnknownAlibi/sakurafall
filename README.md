@@ -46,7 +46,7 @@ SQLite cache <───────── Main process IPC boundary <───�
 
 - Windows 10 或 Windows 11
 - Node.js 22.12 或更高版本（Electron 44 的最低要求）
-- Yarn（仓库以 `yarn.lock` 作为唯一依赖锁文件）
+- Yarn（仓库以 `yarn.lock` 作为唯一依赖锁文件；未安装时执行 `corepack enable` 即可启用。不要用 `npm install`，它不读 `yarn.lock`，本地依赖会与 CI 漂移）
 
 ## 本地开发
 
@@ -68,14 +68,20 @@ yarn lint
 # 单元和回归测试
 yarn test
 
+# 测试覆盖率（控制台汇总 + coverage/lcov.info，基于 Node 内置能力，无需额外依赖）
+yarn test:coverage
+
 # 渲染器、性能预算和基础校验
 yarn verify
+
+# 生产依赖安全审计（需要联网）
+yarn audit:deps
 
 # Windows 安装包、在线/离线冒烟、安装与卸载验收
 yarn verify:release
 ```
 
-安装包生成在 `dist-app/`。当前 RC 安装包尚未进行 Windows 代码签名，不建议直接面向大规模用户分发。验收结果见 [RC 状态](docs/RC_STATUS.md)，发布流程见 [发布清单](docs/RELEASE_CHECKLIST.md)，版本变更见 [变更日志](CHANGELOG.md)。
+安装包生成在 `dist-app/`。当前安装包尚未进行 Windows 代码签名，不建议直接面向大规模用户分发。发布流程见 [发布清单](docs/RELEASE_CHECKLIST.md)，版本变更见 [变更日志](CHANGELOG.md)。
 
 ## 扩展包
 

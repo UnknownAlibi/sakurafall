@@ -162,7 +162,8 @@ test('line resolution failures enter automatic fallback without false active sel
 });
 
 test('multi-line source candidates expose their formatter to the Options API template', () => {
-  assert.match(videoPlayerSource, /import \{ extractEpisodeNumber, formatLineName \} from/);
+  // extractEpisodeNumber 随弹幕计算属性迁入 mixins/playerDanmaku.js；此处只守护格式化器的暴露
+  assert.match(videoPlayerSource, /import \{ formatLineName \} from/);
   assert.match(videoPlayerSource, /methods:\s*\{\s*formatLineName,/);
   assert.match(videoPlayerSource, /formatLineName\(candidate\.lineId\)/);
 });

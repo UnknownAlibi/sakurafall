@@ -37,8 +37,8 @@
       },
       {
         "path": "src/renderer/components/Player/VideoPlayer.vue",
-        "maxLines": 2840,
-        "maxBytes": 114000
+        "maxLines": 2502,
+        "maxBytes": 100712
       },
       {
         "path": "src/main/index.js",
@@ -81,11 +81,31 @@
         "maxBytes": 57500
       },
       {
+        "path": "src/renderer/views/PlayerWindow.vue",
+        "maxLines": 1398,
+        "maxBytes": 45230
+      },
+      {
         "path": "src/renderer/views/BtHub.vue",
         "maxLines": 1318,
         "maxBytes": 37500
+      },
+      {
+        "path": "src/main/services/BangumiApi.js",
+        "maxLines": 1153,
+        "maxBytes": 42431
+      },
+      {
+        "path": "src/renderer/components/AnimeZone/ImageSearch.vue",
+        "maxLines": 1026,
+        "maxBytes": 25169
+      },
+      {
+        "path": "src/main/services/WatchTogetherService.js",
+        "maxLines": 980,
+        "maxBytes": 35619
       }
     ],
-    "topNFilesGuarded": 10
+    "topNFilesGuarded": 15
   }
 }
